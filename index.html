@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Шахматы вслепую</title>
+<style>
+body{margin:0;background:#16181c;color:#eee;font:17px/1.4 -apple-system,system-ui,sans-serif}
+#app{max-width:430px;margin:auto;padding:14px}
+button{font:inherit;color:#eee;background:#2a2e36;border:0;border-radius:10px;padding:13px;width:100%;margin:4px 0;touch-action:manipulation}
+button:disabled{opacity:.4}
+.go{background:#5a8f3c}
+.row{display:grid;grid-template-columns:repeat(var(--n,2),1fr);gap:5px}
+.row button{padding:12px 0;margin:0}
+.row{margin:6px 0}
+h2{margin:8px 0}
+.q{font-size:22px;margin:14px 0;white-space:pre-line}
+.dim{color:#9aa}
+.chips button{width:auto;margin:3px;padding:8px 12px;background:#3b4a66}
+.board{display:grid;grid-template-columns:repeat(8,1fr);margin:10px 0}
+.board div{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:30px;position:relative;color:#000}
+.board .l{background:#ddd}.board .d{background:#8a9a8a}
+.board .ok{background:#7bc65a}.board .bad{background:#e06c5a}
+.board small{position:absolute;left:2px;bottom:0;font-size:9px}
+</style>
+</head>
+<body>
+<div id="app">Загрузка…</div>
+<script type="module">
+const F='abcdefgh', R='12345678', ALL=[...F].flatMap(f=>[...R].map(r=>f+r));
+const xy=s=>[F.indexOf(s[0]),+s[1]-1];
+const sq=(x,y)=>x>=0&&x<8&&y>=0&&y<8?F[x]+(y+1):null;
+const isLight=s=>{const[x,y]=xy(s);return (x+y)%2===1};
+const KN=[[1,2],[2,1],[2,-1],[1,-2],[-1,-2],[-2,-1],[-2,1],[-1,2]];
+const knight=s=>{const[x,y]=xy(s);return KN.map(([a,b])=>sq(x+a,y+b)).filter(Boolean)};
+function ray(s,dirs,block=[],max=7){const[x,y]=xy(s),out=[];for(const[a,b]of dirs)for(let i=1;i<=max;i++){const t=sq(x+a*i,y+b*i);if(!t)break;out.push(t);if(block.includes(t))break}return out}
+const DI=[[1,1],[1,-1],[-1,1],[-1,-1]], OR=[[1,0],[-1,0],[0,1],[0,-1]];
+function attacks(p,s){if(p==='n')return knight(s);if(p==='b')return ray(s,DI);if(p==='r')return ray(s,OR);if(p==='q')return ray(s,DI.concat(OR));if(p==='k')return ray(s,DI.concat(OR),[],1);return ray(s,[[1,1],[-1,1]],[],1)}
+function dist(a,b){let front=[a],seen=new Set(front),d=0;while(!front.includes(b)){d++;front=front.flatMap(knight).filter(t=>!seen.has(t)&&seen.add(t))}return d}
+const NAME={k:'король',q:'ферзь',r:'ладья',b:'слон',n:'конь',p:'пешка'};
+const ICON={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟\uFE0E'};
+const rnd=n=>Math.floor(Math.random()*n), pick=a=>a[rnd(a.length)];
+const shuffle=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+
+let S={open:1,points:0,streak:0,days:0,last:'',miss:{},done:{}};
+try{Object.assign(S,JSON.parse(localStorage.getItem('blindchess'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('blindchess',JSON.stringify(S))}catch(e){}};
+const day=d=>d.toLocaleDateString('sv');
+function weighted(list=ALL){const w=list.map(s=>1+3*(S.miss[s]||0));let n=Math.random()*w.reduce((a,b)=>a+b,0);for(let i=0;i<list.length;i++){n-=w[i];if(n<0)return list[i]}return list[0]}
+
+let Chess;
+async function loadChess(){if(!Chess)Chess=(await import('https://cdn.jsdelivr.net/npm/chess.js@1.4.0/+esm')).Chess}
+const LINES=['e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+','e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5','d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6','e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6','e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5','d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5'];
+const ru=m=>m.replace(/[NBRQK]/g,c=>({N:'К',B:'С',R:'Л',Q:'Ф',K:'Кр'}[c]));
+
+// Мат в 1: белые K + две фигуры против короля на краю
+function mates(c){return c.moves({verbose:true}).filter(m=>{c.move(m);const r=c.isCheckmate();c.undo();return r})}
+function matePuzzle(){for(;;){const bk=pick(ALL.filter(s=>'ah'.includes(s[0])||'18'.includes(s[1])));const set=pick([['q'],['r','r'],['q','b'],['q','n'],['r','b'],['r','n']]);const[wk,...rest]=shuffle(ALL.filter(s=>s!==bk));if(attacks('k',bk).includes(wk))continue;const pos={[bk]:['k','b'],[wk]:['k','w']};set.forEach((p,i)=>pos[rest[i]]=[p,'w']);let c;try{c=new Chess(fen(pos))}catch(e){continue}if(c.isAttacked(bk,'w'))continue;const m=mates(c);if(m.length&&m.length<=2)return{pos,c,m}}}
+function fen(pos){const rows=[];for(let y=7;y>=0;y--){let row='',e=0;for(let x=0;x<8;x++){const p=pos[sq(x,y)];if(!p){e++;continue}if(e)row+=e;e=0;row+=p[1]==='w'?p[0].toUpperCase():p[0]}rows.push(row+(e||''))}return rows.join('/')+' w - - 0 1'}
+
+const app=document.getElementById('app');
+function h(tag,attrs={},...kids){const e=document.createElement(tag);Object.assign(e,attrs);e.append(...kids.flat().filter(k=>k!=null&&k!==false));return e}
+const btn=(t,f,cls='')=>h('button',{textContent:t,onclick:f,className:cls});
+const row=(n,kids)=>{const d=h('div',{className:'row'},kids);d.style.setProperty('--n',n);return d};
+function board(pos={},ok=[],bad=[]){const d=h('div',{className:'board'});for(let y=7;y>=0;y--)for(let x=0;x<8;x++){const s=sq(x,y),p=pos[s],c=h('div',{className:ok.includes(s)?'ok':bad.includes(s)?'bad':isLight(s)?'l':'d'});if(p){const i=h('span',{textContent:ICON[p[0]]});if(p[1]==='w')i.style.cssText='color:#fff;text-shadow:0 0 3px #000,0 0 2px #000';c.append(i)}if(x===0||y===0)c.append(h('small',{textContent:x===0&&y===0?s:x===0?y+1:F[x]}));d.append(c)}return d}
+
+// Ввод полей кнопками, без доски
+function picker(max,done){let list=[],file='';const chips=h('div',{className:'chips'});
+const draw=()=>{chips.replaceChildren(...list.map((s,i)=>btn(s+' ✕',()=>{list.splice(i,1);draw()})),h('span',{className:'dim',textContent:file?file+'…':list.length?'':'букву, потом цифру'}))};
+const files=row(8,[...F].map(f=>btn(f,()=>{file=f;draw()})));
+const ranks=row(8,[...R].map(r=>btn(r,()=>{if(!file)return;const s=file+r;file='';if(max===1)list=[s];else if(list.length<max&&(max<99||!list.includes(s)))list.push(s);draw()})));
+draw();return h('div',{},chips,files,ranks,btn('Ответить',()=>{if(list.length)done(list)},'go'))}
+
+const same=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+const WHO={p:'Пешка',n:'Конь',b:'Слон',r:'Ладья',q:'Ферзь',k:'Король'};
+// Каждое задание: текст, ввод, правильный ответ, доска для разбора
+const LEVELS=[
+['Цвет поля',(n,end)=>{const s=weighted(),l=isLight(s);return{text:s+' какого цвета?',keys:[s],input:row(2,[btn('Светлое',()=>end(l,[s])),btn('Тёмное',()=>end(!l,[s]))]),answer:s+': '+(l?'светлое':'тёмное'),show:()=>board({},[s])}}],
+['Диагонали слона',(n,end)=>{const s=weighted(),a=attacks('b',s);return{text:'Слон на '+s+'.\nОтметь все поля, куда он ходит.',keys:[s],input:picker(99,l=>end(same(l,a),l)),answer:a.join(', '),show:l=>board({[s]:['b','w']},a,l.filter(t=>!a.includes(t)))}}],
+['Прыжки коня',(n,end)=>{const s=weighted(),a=knight(s);return{text:'Конь на '+s+'.\nОтметь все поля, куда он прыгает.',keys:[s],input:picker(99,l=>end(same(l,a),l)),answer:a.join(', '),show:l=>board({[s]:['n','w']},a,l.filter(t=>!a.includes(t)))}}],
+['Маршрут коня',(n,end)=>{let a,b,d;do{a=weighted();b=weighted();d=dist(a,b)}while(d<2||d>(n<5?2:4));const path=[b];for(let k=d-1,t=b;k>0;k--){t=pick(knight(t).filter(u=>dist(a,u)===k));path.unshift(t)}return{text:'Конь: '+a+' → '+b+'\nНазови ходы по порядку, кратчайшим путём (без '+a+').',keys:[b],input:picker(9,l=>end(l.length===d&&l[d-1]===b&&l.every((t,i)=>knight(i?l[i-1]:a).includes(t)),l)),answer:'например '+[a,...path].join(' → '),show:()=>board({[a]:['n','w']},path)}}],
+['Бьёт или нет',(n,end)=>{const p=pick(['q','r','b','n','k','p']),q=pick(['q','r','b','n','p']),want=Math.random()<.5;const a=weighted(),hit=attacks(p,a),t=pick((want?hit:ALL.filter(s=>s!==a&&!hit.includes(s))).length?(want?hit:ALL.filter(s=>s!==a&&!hit.includes(s))):ALL.filter(s=>s!==a));const yes=hit.includes(t);return{text:'Белая фигура: '+NAME[p]+' '+a+'\nЧёрная фигура: '+NAME[q]+' '+t+'\nБелые бьют чёрную?',keys:[t],input:row(2,[btn('Да',()=>end(yes)),btn('Нет',()=>end(!yes))]),answer:yes?'да, бьёт':'нет, не бьёт',show:()=>board({[a]:[p,'w'],[t]:[q,'b']},hit.filter(s=>s!==t),yes?[]:[t])}}],
+['Память',(n,end,good)=>{const count=Math.min(3+Math.floor(good/2),8),pos={};shuffle(ALL).slice(0,count).forEach((s,i)=>{let p;do{p=[pick(['q','r','b','n','p','k']),i%2?'b':'w']}while(Object.values(pos).some(v=>v+''===p+''));pos[s]=p});const label=([p,c])=>(c==='w'?(p==='r'||p==='p'?'белая ':'белый '):(p==='r'||p==='p'?'чёрная ':'чёрный '))+NAME[p];const s=pick(Object.keys(pos));return{text:'Запомни за 10 секунд:',memo:Object.entries(pos).map(([k,v])=>label(v)+' '+k).join('\n'),after:'Где стоит: '+label(pos[s])+'?',keys:[s],input:picker(1,l=>end(l[0]===s,l)),answer:s,show:l=>board(pos,[s],l.filter(t=>t!==s))}}],
+['Вслепую',(n,end,good)=>{const moves=pick(LINES).split(' '),plies=Math.min(4+2*Math.floor(good/2),moves.length),c=new Chess();moves.slice(0,plies).forEach(m=>c.move(m));const pos={};c.board().flat().filter(Boolean).forEach(p=>pos[p.square]=[p.type,p.color]);const s=pick(c.history({verbose:true}).flatMap(m=>[m.from,m.to]));const val=p=>p?(p[1]==='w'?'Белые: ':'Чёрные: ')+WHO[p[0]]:'Пусто';const right=val(pos[s]);const opts=new Set([right,'Пусто']);while(opts.size<6)opts.add(val([pick(Object.keys(WHO)),pick(['w','b'])]));let text='';moves.slice(0,plies).forEach((m,i)=>text+=(i%2?' ':(i?'\n':'')+(i/2+1)+'. ')+ru(m));return{text:text+'\n\nЧто сейчас стоит на '+s+'?',keys:[s],input:row(2,shuffle([...opts]).map(o=>btn(o,()=>end(o===right)))),answer:s+': '+right,show:()=>board(pos,[s])}}],
+['Мат в 1',(n,end)=>{const{pos,c,m}=matePuzzle();const list=col=>Object.entries(pos).filter(([,p])=>p[1]===col).map(([s,p])=>NAME[p[0]]+' '+s).join(', ');return{text:'Белые: '+list('w')+'\nЧёрные: '+list('b')+'\n\nХод белых, мат в 1.\nНазови: откуда и куда.',keys:[],input:picker(2,l=>end(m.some(x=>x.from===l[0]&&x.to===l[1]),l)),answer:m.map(x=>ru(x.san)+' ('+x.from+'–'+x.to+')').join(' или '),show:()=>board(pos,[m[0].from,m[0].to])}}]
+];
+
+let timers=[];
+const stop=()=>{timers.forEach(clearInterval);timers=[]};
+function home(){stop();app.replaceChildren(h('h2',{textContent:'♞ Шахматы вслепую'}),h('div',{className:'dim',textContent:'Очки '+S.points+' · серия '+S.streak+' · дней подряд '+(S.last>=day(new Date(Date.now()-864e5))?S.days:0)}),btn('Тренировка дня (10 минут)',()=>play(-1),'go'),...LEVELS.map(([name],i)=>h('button',{textContent:(i+1)+'. '+name+(i>=S.open?' 🔒':S.done[i]!=null?' · лучший '+S.done[i]+'/10':''),disabled:i>=S.open,onclick:()=>play(i)})),btn('Статистика',stats))}
+function stats(){const top=Object.entries(S.miss).filter(e=>e[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,8);app.replaceChildren(h('h2',{textContent:'Где чаще ошибки'}),h('div',{className:'q',textContent:top.length?top.map(([s,n])=>s+': '+n).join('\n'):'Ошибок пока нет'}),board({},[],top.map(e=>e[0])),btn('Назад',home,'go'))}
+async function play(level){
+app.textContent='Загрузка…';
+if(level<0||level>5){try{await loadChess()}catch(e){app.replaceChildren(h('p',{textContent:'Не загрузилась библиотека chess.js. Проверь интернет.'}),btn('Назад',home));return}}
+const daily=level<0,total=daily?30:10,start=Date.now();let n=0,good=0;
+const next=()=>{stop();if(n===total)return finish();
+const lv=daily?rnd(S.open):level,clock=h('span',{}),body=h('div',{});let answered=false;
+const tick=()=>{const t=Math.floor((Date.now()-start)/1000);clock.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+const end=(ok,list=[])=>{if(answered)return;answered=true;stop();n++;
+if(ok){good++;S.streak++;S.points+=10+Math.min(S.streak,10)}else S.streak=0;
+q.keys.forEach(k=>S.miss[k]=Math.max(0,(S.miss[k]||0)+(ok?-1:1)));
+const today=day(new Date());if(S.last!==today){S.days=S.last===day(new Date(Date.now()-864e5))?S.days+1:1;S.last=today}save();
+body.replaceChildren(h('div',{className:'q',textContent:(ok?'✅ Верно':'❌ Мимо')+'\n'+q.answer}),q.show(list),btn('Дальше',next,'go'))};
+const q=LEVELS[lv][1](n,end,good);
+app.replaceChildren(btn('← Меню',home),h('div',{className:'dim'},LEVELS[lv][0]+' · '+(n+1)+'/'+total+' · верно '+good+' · ',clock),body);
+tick();timers.push(setInterval(tick,1000));
+const ask=()=>body.replaceChildren(h('div',{className:'q',textContent:q.after||q.text}),q.input);
+if(q.memo){let left=10;const c=h('div',{className:'dim',textContent:left+' с'});body.replaceChildren(h('div',{className:'q',textContent:q.text+'\n\n'+q.memo}),c);timers.push(setInterval(()=>{c.textContent=--left+' с';if(left<=0){clearInterval(timers.pop());ask()}},1000))}else ask()};
+function finish(){let msg='Результат: '+good+' из '+total;if(!daily){S.done[level]=Math.max(S.done[level]||0,good);if(good>=8&&S.open===level+1&&S.open<LEVELS.length){S.open++;msg+='\nОткрыт новый уровень!'}else if(good<8)msg+='\nДля нового уровня нужно 8.'}save();
+app.replaceChildren(h('div',{className:'q',textContent:msg}),btn('Ещё раз',()=>play(level),'go'),btn('Меню',home))}
+next()}
+window.T={attacks,knight,dist,isLight,matePuzzle,mates,fen,LINES,loadChess,get Chess(){return Chess},S};
+home();
+</script>
+</body>
+</html>
